@@ -1,0 +1,12 @@
+{"version": 1, "number": 1, "background": "hill", "scenes": [
+{"section": "intro", "narration": "안녕, 친구들! 반짝! 숫자 일이에요.", "caption": "숫자 1"},
+{"section": "intro", "narration": "강아지 보들이가 놀러 왔어요.", "character": "puppy", "sound": "bark"},
+{"section": "appear", "narration": "어? 언덕 위에서 뭐가 굴러와요.", "character": "puppy"},
+{"section": "appear", "narration": "데굴데굴, 데굴데굴! 빨간 사과예요.", "object": "apple", "count": 1, "character": "puppy", "sound": "roll"},
+{"section": "appear", "narration": "보들이가 꼬리를 살랑살랑 흔들어요.", "object": "apple", "count": 1, "character": "puppy"},
+{"section": "count", "narration": "사과는 몇 개일까요? 같이 세어 봐요. 하나!", "caption": "사과 1개", "object": "apple", "count": 1, "count_words": ["하나"], "character": "puppy", "pause": 0.5},
+{"section": "repeat", "narration": "따라 해 봐요. 숫자 일!", "caption": "숫자 1", "object": "apple", "count": 1, "character": "puppy", "pause": 1.5},
+{"section": "repeat", "narration": "또 해 봐요. 숫자 일!", "caption": "숫자 1", "object": "apple", "count": 1, "character": "puppy", "pause": 1.5},
+{"section": "summary", "narration": "사과 한 개, 숫자 일!", "caption": "사과 1개", "object": "apple", "count": 1, "character": "puppy"},
+{"section": "summary", "narration": "보들이가 폴짝폴짝 신이 났어요. 다음에 또 만나요!", "object": "apple", "count": 1, "character": "puppy"}
+]}

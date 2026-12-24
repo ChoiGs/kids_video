@@ -1,0 +1,29 @@
+[project]
+name = "kids-numbers"
+version = "0.1.0"
+description = "0~10 숫자 공부 영유아 영상 시리즈의 음성 합성과 영상 렌더링"
+requires-python = ">=3.14"
+dependencies = [
+    "httpx>=0.29.0",
+    "pydantic-settings>=2.16.4",
+]
+
+[project.scripts]
+kids-numbers = "kids_numbers.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# 기본 규칙(E4, E7, E9, F)에 import 정렬(I), 흔한 버그 패턴(B), 최신 문법(UP)을 더한다.
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
