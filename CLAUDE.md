@@ -28,7 +28,7 @@
 - ElevenLabs MCP (대화로 목소리·효과음·음악 시험): 이 폴더에 등록돼 있다. 다시 등록하려면 `claude mcp add --transport http elevenlabs https://api.elevenlabs.io/v1/mcp`
 - 테스트: `uv run pytest`
 - 포맷·린트: `uv run ruff format`, `uv run ruff check`
-- 그림: `uv run kids-numbers image <이름> "<그릴 것(영어)>"`. 사물·캐릭터는 배경 투명 1024×1024 한 장이고, `--background`를 붙이면 배경 16:9(2048×1152) 한 장이다. `--model`, `--quality low|medium|high`(기본 medium). `output/images/`에 저장하고 장당 비용을 보여 준다. 운영자가 견본 페이지에서 고른 그림만 `assets/objects/`, `assets/characters/`, `assets/backgrounds/`로 복사한다
+- 그림: `uv run kids-numbers image <이름> "<그릴 것(영어)>"`. 사물·캐릭터는 배경 투명 1024×1024 한 장이고, `--background`를 붙이면 배경 16:9(2048×1152) 한 장이다. `--base assets/characters/puppy.png`를 붙이면 그 그림에 설명한 옷이나 소품만 더한다. `--model`, `--quality low|medium|high`(기본 medium). `output/images/`에 저장하고 장당 비용을 보여 준다. 운영자가 견본 페이지에서 고른 그림만 `assets/objects/`, `assets/characters/`, `assets/backgrounds/`로 복사한다
 - 대본 검사: `uv run kids-numbers check output/scripts/<숫자>.json`. SPEC "4.3"의 규칙과, 대본에 쓴 그림·소리와 늘 쓰는 효과음(`pop`, `sparkle`)·배경 음악이 `assets/`에 있는지 본다. 어긋난 점을 한 줄씩 보여 주고 실패(종료 코드 1)로 끝난다
 - 음성: `uv run kids-numbers speech output/scripts/<숫자>.json`. 대본을 먼저 검사하고, 장면마다 나레이션 음성(mp3)과 글자별 시각을 `output/voice/<숫자>/`에 저장한다. 나레이션이 그대로인 장면은 받아 둔 음성을 다시 쓴다. 목소리를 바꾸면 그 폴더를 지우고 만든다
 - 영상: `uv run kids-numbers video output/scripts/<숫자>.json`. 대본 검사와 음성(받아 둔 것은 다시 쓴다)을 거쳐 가로 16:9 영상 `output/videos/<숫자>-16x9.mp4`를 만든다(이 Mac에서 1편에 약 30초). 2분을 넘으면 만들지 않는다. 사물 배치를 보는 정지 화면 한 장은 `video.still("16x9", 개수, 자막, PNG 경로)`로 만든다
@@ -49,7 +49,7 @@
 - `social_links` 폴더(`/Users/choigwangseon/workspace/gsworkspace/social_links`)의 파일은 읽기만 하고 고치지 않는다. 필요한 코드는 복사해 온다. 그 폴더의 명령은 실행하지 않고, `.env`의 키도 가져오지 않는다.
 - 운영자가 `승인`하지 않은 편은 영상을 만들지 않는다. 렌더링 직전에 Notion에서 `상태`를 확인하고 `대본_JSON`을 다시 읽는다.
 - YouTube에는 운영자가 손으로 올린다. Claude는 올리지 않는다.
-- 대사의 숫자는 한글로 쓴다. 셀 때는 "하나, 둘, 세 개", 숫자 이름은 "숫자 삼"으로 쓴다. 화면에는 숫자를 크게 보여 준다.
+- 대사의 숫자는 한글로 쓴다. 셀 때는 "하나. 둘. 세 개"처럼 마침표로 나누고(쉼표로 이으면 너무 빨리 읽는다), 숫자 이름은 "숫자 삼"으로 쓴다. 화면에는 숫자를 크게 보여 준다.
 - 인기 영상은 구조·호흡·반복 패턴만 참고한다. 캐릭터, 대사, 그림, 음원은 새로 만들고, 기존 영상의 문장과 고유 명사를 옮기거나 유명 캐릭터를 흉내 내지 않는다.
 - 사용료가 드는 실행(ElevenLabs, OpenAI 그림)은 가장 작은 단위로 시험하고 비용을 보고한다. 큰 실행은 먼저 묻는다. ElevenLabs 크레딧은 뉴스와 함께 써서 바닥나면 뉴스 자동 발행도 멈추므로, 큰 실행 전에 남은 크레딧을 확인한다.
 - API 키 같은 비밀 값은 `.env`에 두고 커밋하지 않는다.

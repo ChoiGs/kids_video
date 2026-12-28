@@ -1,4 +1,6 @@
 import base64
+import subprocess
+from pathlib import Path
 
 import httpx
 import pytest
@@ -35,6 +37,37 @@ def test_make_item_and_background(tmp_path, monkeypatch) -> None:
     assert [body["size"] for body in sent] == ["2048x1152"]
     assert all(body["background"] == "opaque" for body in sent)
     assert all(images.BACKGROUND_RULE in body["prompt"] for body in sent)
+
+
+def ffmpeg(*args: str, data: bytes) -> bytes:
+    command = ["ffmpeg", "-v", "error", *args, "-"]
+    return subprocess.run(command, input=data, capture_output=True, check=True).stdout
+
+
+def test_make_adds_to_base_picture(tmp_path: Path, monkeypatch) -> None:
+    sent = {}
+
+    def fake_post(url: str, **kwargs) -> httpx.Response:
+        sent.update(kwargs["json"], url=url)
+        usage = {"input_tokens_details": {"text_tokens": 0, "image_tokens": 0}, "output_tokens": 0}
+        return httpx.Response(200, json={"data": [{"b64_json": ""}], "usage": usage})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    base = tmp_path / "puppy.png"
+    pixels = bytes([10, 20, 30, 0, 10, 20, 30, 255])  # 투명한 점과 불투명한 점
+    raw = ("-f", "rawvideo", "-pix_fmt", "rgba")
+    png = ffmpeg(*raw, "-s", "2x1", "-i", "-", "-f", "image2pipe", "-c:v", "png", data=pixels)
+    base.write_bytes(png)
+
+    list(images.make("puppy-cap", "Add a cap", api_key="k", base=base, out_dir=tmp_path))
+    assert sent["url"].endswith("/v1/images/edits")
+    head, encoded = sent["images"][0]["image_url"].split(",")
+    assert head == "data:image/png;base64"
+    # 투명한 점에 숨은 색만 흰색이 된다
+    decoded = ffmpeg("-i", "-", *raw, data=base64.b64decode(encoded))
+    assert decoded == bytes([255, 255, 255, 0, 10, 20, 30, 255])
+    assert images.EDIT_RULE in sent["prompt"] and sent["background"] == "transparent"
+    assert base.read_bytes() == png
 
 
 def test_make_raises_on_api_error(tmp_path, monkeypatch) -> None:

@@ -4,6 +4,7 @@
 """
 
 import base64
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,11 @@ STYLE = (
 ITEM_RULE = (
     "Draw exactly one subject, centered and fully in frame, with nothing else around it: "
     "no ground, no cast shadow, no scenery."
+)
+# 보들이는 기본 그림에 옷이나 소품만 더해, 편이 달라도 같은 캐릭터로 보이게 한다 (2026-12-28).
+EDIT_RULE = (
+    "Edit the attached character by adding only what is described above. "
+    "Keep its face, fur, bandana, pose, colors, proportions and outlines exactly the same."
 )
 # 배경 가운데에는 영상 코드가 사물과 숫자를 놓으므로 비워 둔다.
 BACKGROUND_RULE = (
@@ -58,12 +64,25 @@ def cost(usage: dict[str, Any]) -> float:
     ) / 1_000_000
 
 
+def _whiten(base: Path) -> bytes:
+    """투명한 곳에 숨은 색을 흰색으로 바꾼 PNG. 그대로 보내면 모델이 그 색을 그려 얼룩이 남는다."""
+    colors = ":".join(f"{c}='if(alpha(X,Y),{c}(X,Y),255)'" for c in "rgb")
+    command = ["ffmpeg", "-v", "error", "-i", str(base)]
+    command += ["-vf", f"format=gbrap,geq={colors}:a='alpha(X,Y)',format=rgba"]
+    command += ["-f", "image2pipe", "-c:v", "png", "-"]
+    result = subprocess.run(command, capture_output=True, timeout=60, check=False)
+    if result.returncode:
+        raise ImageError(f"기본 그림을 읽지 못했습니다: {result.stderr.decode().strip()}")
+    return result.stdout
+
+
 def make(
     name: str,
     description: str,
     *,
     api_key: str,
     background: bool = False,
+    base: Path | None = None,
     model: str = MODEL,
     quality: str = "medium",
     out_dir: Path = IMAGES_DIR,
@@ -71,18 +90,25 @@ def make(
     """그림을 만들어 `out_dir`에 PNG로 저장하고, 한 장씩 (파일, 비용 달러)을 돌려준다.
 
     사물·캐릭터는 배경이 투명한 정사각형 한 장(`<name>.png`), 배경은 16:9 한 장
-    (`<name>-16x9.png`)이다. 같은 이름의 파일은 덮어쓴다.
+    (`<name>-16x9.png`)이다. 같은 이름의 파일은 덮어쓴다. `base`를 주면 새로 그리지 않고
+    그 PNG에 설명한 것만 더한다.
     """
+    endpoint, source = "generations", {}
     if background:
         prompt = "\n".join([description, BACKGROUND_RULE, STYLE])
         jobs = {f"{name}-{ratio}.png": size for ratio, size in BACKGROUND_SIZES.items()}
     else:
         prompt = "\n".join([description, ITEM_RULE, STYLE])
         jobs = {f"{name}.png": ITEM_SIZE}
+    if base:
+        prompt = "\n".join([description, EDIT_RULE, ITEM_RULE, STYLE])
+        encoded = base64.b64encode(_whiten(base)).decode()
+        endpoint = "edits"
+        source = {"images": [{"image_url": f"data:image/png;base64,{encoded}"}]}
     out_dir.mkdir(parents=True, exist_ok=True)
     for filename, size in jobs.items():
         response = httpx.post(
-            "https://api.openai.com/v1/images/generations",
+            f"https://api.openai.com/v1/images/{endpoint}",
             headers={"Authorization": f"Bearer {api_key}"},
             json={
                 "model": model,
@@ -91,6 +117,7 @@ def make(
                 "quality": quality,
                 "background": "opaque" if background else "transparent",
                 "output_format": "png",
+                **source,
             },
             timeout=300,
         )

@@ -1,5 +1,6 @@
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,49 @@ def test_plan_adds_new_objects_on_their_words() -> None:
     assert (kept.appear, kept.start, kept.bounces) == (False, second, [words[0]])
     assert [(s.appear, s.start) for s in (two, three)] == [(True, words[1]), (True, words[2])]
     assert [at for at, name in p.sounds if name == "pop"] == [0.0, *words]
+
+
+def test_plan_takes_objects_away_one_by_one() -> None:
+    bubble = {"object": "bubble", "sound": "burst"}
+    data = {
+        "number": 0,
+        "background": "hill",
+        "scenes": [
+            {"section": "appear", "narration": "셋이에요.", "object": "bubble", "count": 3},
+            {"section": "count", "narration": "퐁! 이제 두 개.", "count": 2, **bubble},
+            {"section": "count", "narration": "퐁! 없어요.", "count": 0, **bubble},
+        ],
+    }
+    p = plan(data, voices(data), "16x9", assets=ASSETS)
+    first, second = p.scenes[1][0], p.scenes[2][0]
+    # 보들이와 가까운 왼쪽부터 사라지고, 남는 비눗방울은 제자리에 있다
+    assert [s.x for s in p.sprites] == sorted(s.x for s in p.sprites)
+    assert [s.end for s in p.sprites] == [first, second, second]
+    assert p.sounds == [(0.0, "pop"), (first, "burst"), (second, "burst")]
+
+
+@pytest.mark.parametrize(("word", "action"), video.ACTIONS.items())
+def test_character_moves_on_word(word: str, action: str) -> None:
+    scene = {"section": "appear", "narration": f"보들이가 {word} 움직여요.", "character": "puppy"}
+    data = {"number": 1, "background": "hill", "scenes": [scene]}
+    p = plan(data, voices(data), "16x9", assets=ASSETS)
+    puppy = p.sprites[0]
+    assert getattr(puppy, action) == p.scenes
+
+    def pose(sprite: video.Sprite) -> list[str]:
+        return [
+            video._lift(sprite),
+            video._slide(sprite, 1920),
+            video._tilt(sprite),
+            video._turn(sprite),
+        ]
+
+    assert pose(puppy) != pose(replace(puppy, **{action: []}))
+
+
+def test_character_walks_to_the_other_side() -> None:
+    puppy = video.Sprite(Path("puppy.png"), 360, 700, 460, 0, 9, walks=[(2.0, 6.0)])
+    assert video._slide(puppy, 1920) == "360-w/2+1200*clip((t-2.000)/4.000,0,1)"
 
 
 def test_plan_rejects_video_over_sixty_seconds() -> None:

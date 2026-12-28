@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,12 +33,30 @@ MUSIC_LUFS = -28  # 배경 음악은 목소리보다 14LU 작게 깐다 (운영�
 SOUND_PEAK = -13  # 효과음의 가장 큰 순간 크기(LUFS). 짧은 소리라 평균 대신 순간 최댓값으로 맞춘다
 MAX_OBJECT = 380  # 사물 그림의 가장 큰 크기(픽셀)
 HOP, SWAY = 0.5, 0.6  # 한 번 깡충 뛰는 시간, 좌우로 한 번 흔들리는 시간(초)
+LEAN, SHAKE = 0.8, 0.12  # 한 번 숙였다 펴는 시간, 부르르 한 번 떠는 시간(초)
+SPIN, GLIDE, MARCH = 1.4, 1.8, 1.0  # 한 바퀴 도는, 한 번 날았다 오는, 두 걸음 걷는 시간(초)
 POP, SPARKLE = AUTO_SOUNDS  # 사물이 나타나거나 셀 때, 큰 숫자가 나올 때 내는 소리
 # 배경이 PNG여도 동영상 표준 색(BT.709, 제한 범위)으로 맞춘다. 안 맞추면 플랫폼에서 색이 변한다.
 COLOR = "out_color_matrix=bt709:out_range=tv"
-# 나레이션의 흉내말에 맞춰 캐릭터가 하는 동작.
-# shortcut: 흉내말로 동작을 고른다. 편마다 동작이 늘면 대본_JSON에 동작을 적는 키를 둔다.
-ACTIONS = {"폴짝": "hop", "살랑": "sway"}
+# 나레이션의 흉내말에 맞춰 캐릭터가 하는 동작. 값은 Sprite에서 그 동작을 하는 동안을 모으는 목록이다.
+# shortcut: 흉내말로 동작을 고른다. 11편 뒤로 시리즈를 늘리면 대본_JSON에 동작을 적는 키를 둔다.
+ACTIONS = {
+    "폴짝": "hops",
+    "첨벙": "hops",
+    "살랑": "sways",
+    "뒤뚱": "sways",
+    "손을 흔들": "sways",  # '흔들'만 쓰면 1편의 "꼬리를 살랑살랑 흔들어요"에서 두 번 걸린다
+    "콕": "leans",
+    "킁킁": "leans",
+    "통통": "leans",
+    "냠냠": "leans",
+    "꾸벅": "leans",
+    "부르르": "shakes",
+    "번쩍": "walks",
+    "빙글": "spins",
+    "쭉": "glides",
+    "뚜벅": "marches",
+}
 
 
 class VideoError(RuntimeError):
@@ -84,6 +102,12 @@ class Sprite:
     bounces: list[float] = field(default_factory=list)  # 이때마다 한 번 통통 튄다 (셀 때)
     hops: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 깡충깡충 뛴다
     sways: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 좌우로 흔들린다
+    leans: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 사물 쪽으로 숙인다
+    shakes: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 부르르 떤다
+    walks: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 반대편으로 걸어간다
+    spins: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 제자리에서 빙글 돈다
+    glides: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 비행기처럼 난다
+    marches: list[tuple[float, float]] = field(default_factory=list)  # 이 동안 제자리에서 걷는다
 
 
 @dataclass
@@ -159,9 +183,14 @@ def plan(
             result.sounds.append((begin, sound))
 
         name, count = scene.get("object"), scene.get("count", 0)
-        if (name, count) != showing:
-            # shortcut: 개수가 바뀌면 남는 사물도 새 자리로 옮겨 간다. 거슬리면 자리를 이어 받게 한다.
-            kept = showing[1] if showing[0] == name else 0
+        kept = showing[1] if showing[0] == name else 0
+        if count < kept:  # 줄어들면 캐릭터 쪽부터 사라지고, 남는 사물은 제자리에 둔다
+            for sprite in shown[: kept - count]:
+                sprite.end = begin
+            shown = shown[kept - count :]
+            showing = (name, count)
+        elif (name, count) != showing:
+            # shortcut: 개수가 늘면 남는 사물도 새 자리로 옮겨 간다. 거슬리면 자리를 이어 받게 한다.
             for sprite in shown:
                 sprite.end = begin
             spots, size = place(count, layout.objects)
@@ -195,7 +224,7 @@ def plan(
         if character:
             for word, action in ACTIONS.items():
                 if word in voice.text:
-                    (character.hops if action == "hop" else character.sways).append((begin, end))
+                    getattr(character, action).append((begin, end))
         if scene["section"] == "repeat":  # 따라 말하는 동안 사물과 캐릭터가 가볍게 움직인다
             rest = (begin + voice.length, begin + voice.length + scene["pause"])
             for sprite in [*shown, *([character] if character else [])]:
@@ -308,7 +337,8 @@ def _picture(plan: Plan) -> tuple[list[str], list[str]]:
         f":s={width}x{height}:fps={FPS},setsar=1[base]"
     ]
     last = "base"
-    images = list(dict.fromkeys(sprite.image for sprite in plan.sprites))
+    # 캐릭터는 걸어서 사물 앞을 지나가므로 맨 위에 그린다.
+    images = list(dict.fromkeys(s.image for s in sorted(plan.sprites, key=lambda s: s.idle)))
     for i, image in enumerate(images, start=1):
         inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{plan.length:.3f}"]
         inputs += ["-i", str(image)]
@@ -321,11 +351,14 @@ def _picture(plan: Plan) -> tuple[list[str], list[str]]:
             chain = f"[g{i}_{k}]scale={sprite.size}:-1"
             if sprite.appear:
                 chain += f",fade=t=in:st={sprite.start:.3f}:d=0.12:alpha=1"
-            if sprite.sways:
-                chain += f",rotate=a='{_sway(sprite)}':c=none:ow='hypot(iw,ih)':oh=ow"
+            if tilt := _tilt(sprite):
+                # 빈 곳을 투명하게 칠한다. none이면 앞 프레임의 그림이 남아 발밑에 선이 생긴다.
+                chain += f",rotate=a='{tilt}':c=black@0:ow='hypot(iw,ih)':oh=ow"
+            if turn := _turn(sprite):
+                chain += f",scale=w='{turn}':h=ih:eval=frame"
             graph.append(f"{chain}[s{i}_{k}]")
             graph.append(
-                f"[{last}][s{i}_{k}]overlay=x={sprite.x}-w/2:y='{_lift(sprite)}'"
+                f"[{last}][s{i}_{k}]overlay=x='{_slide(sprite, width)}':y='{_lift(sprite)}'"
                 f":enable='between(t,{sprite.start:.3f},{sprite.end:.3f})'[o{i}_{k}]"
             )
             last = f"o{i}_{k}"
@@ -348,25 +381,68 @@ def _lift(sprite: Sprite) -> str:
         terms.append(
             f"{0.25 * size:.0f}*sin(PI*(t-{at:.3f})/0.35)*between(t,{at:.3f},{at + 0.35:.3f})"
         )
-    for start, end in sprite.hops:
-        end = start + HOP * math.floor((end - start) / HOP)  # 뛰다가 공중에서 멈추지 않게
-        if end > start:
-            terms.append(
-                f"{0.12 * size:.0f}*abs(sin(PI*(t-{start:.3f})/{HOP}))*between(t,{start:.3f},{end:.3f})"
-            )
+    for start, end in _whole(sprite.hops, HOP):
+        terms.append(
+            f"{0.12 * size:.0f}*abs(sin(PI*(t-{start:.3f})/{HOP}))*between(t,{start:.3f},{end:.3f})"
+        )
+    for start, end in _whole(sprite.marches, MARCH):  # 걸음마다 한 번 들썩인다
+        terms.append(
+            f"{0.06 * size:.0f}*abs(sin(2*PI*(t-{start:.3f})/{MARCH}))*between(t,{start:.3f},{end:.3f})"
+        )
+    for start, end in _whole(sprite.glides, GLIDE):
+        terms.append(
+            f"{0.15 * size:.0f}*pow(sin(PI*(t-{start:.3f})/{GLIDE}),2)*between(t,{start:.3f},{end:.3f})"
+        )
     if sprite.idle:
         terms.append(f"{0.03 * size:.0f}*(1-cos(2*PI*t/1.6))/2")
     return f"{sprite.y}-h/2" + "".join(f"-{term}" for term in terms)
 
 
-def _sway(sprite: Sprite) -> str:
-    """좌우로 흔들리는 각도(라디안) 식."""
-    terms = []
-    for start, end in sprite.sways:
-        end = start + SWAY * math.floor((end - start) / SWAY)  # 기울어진 채로 멈추지 않게
+def _whole(spans: list[tuple[float, float]], period: float) -> Iterator[tuple[float, float]]:
+    """동작이 끝까지 되풀이되는 동안만 남긴다. 공중에 뜨거나 기울어진 채로 멈추지 않게 한다."""
+    for start, end in spans:
+        end = start + period * math.floor((end - start) / period)
         if end > start:
-            terms.append(f"0.12*sin(2*PI*(t-{start:.3f})/{SWAY})*between(t,{start:.3f},{end:.3f})")
-    return "+".join(terms) or "0"
+            yield start, end
+
+
+def _slide(sprite: Sprite, width: int) -> str:
+    """그림 가운데의 x 식. 숙이거나 날 때는 사물 쪽에 다녀오고, 걸을 때는 화면 반대편까지 간다."""
+    terms = [
+        f"{reach * sprite.size:.0f}*pow(sin(PI*(t-{start:.3f})/{period}),2)*between(t,{start:.3f},{end:.3f})"
+        for spans, period, reach in ((sprite.leans, LEAN, 0.1), (sprite.glides, GLIDE, 0.25))
+        for start, end in _whole(spans, period)
+    ]
+    terms += [
+        f"{width - 2 * sprite.x}*clip((t-{start:.3f})/{end - start:.3f},0,1)"
+        for start, end in sprite.walks
+    ]
+    return f"{sprite.x}-w/2" + "".join(f"+{term}" for term in terms)
+
+
+def _tilt(sprite: Sprite) -> str:
+    """기울어지는 각도(라디안) 식. 양수면 오른쪽, 곧 사물 쪽으로 기운다. 기울 일이 없으면 비어 있다."""
+    moves = [
+        (sprite.sways + sprite.walks, SWAY, "0.12*sin(2*PI*{})"),  # 걸을 때도 뒤뚱거린다
+        (sprite.shakes, SHAKE, "0.05*sin(2*PI*{})"),
+        (sprite.leans, LEAN, "0.2*pow(sin(PI*{}),2)"),
+        (sprite.glides, GLIDE, "0.25*sin(2*PI*{})"),  # 나아가는 쪽으로 기운다
+        (sprite.marches, MARCH, "0.06*sin(2*PI*{})"),
+    ]
+    return "+".join(
+        wave.format(f"(t-{start:.3f})/{period}") + f"*between(t,{start:.3f},{end:.3f})"
+        for spans, period, wave in moves
+        for start, end in _whole(spans, period)
+    )
+
+
+def _turn(sprite: Sprite) -> str:
+    """빙글 도는 너비 식. 종이 인형이 돌듯 좁아졌다 넓어진다. 돌 일이 없으면 비어 있다."""
+    narrow = "+".join(
+        f"(1-max(0.08,abs(cos(2*PI*(t-{start:.3f})/{SPIN}))))*between(t,{start:.3f},{end:.3f})"
+        for start, end in _whole(sprite.spins, SPIN)
+    )
+    return f"iw*(1-({narrow}))" if narrow else ""
 
 
 def _sound(

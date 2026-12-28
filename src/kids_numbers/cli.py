@@ -31,6 +31,7 @@ def run_image(args: argparse.Namespace) -> int:
             args.description,
             api_key=key.get_secret_value(),
             background=args.background,
+            base=args.base,
             model=args.model,
             quality=args.quality,
         ):
@@ -126,7 +127,13 @@ def build_parser() -> argparse.ArgumentParser:
     image.add_argument(
         "description", help="그릴 것을 영어로 (예: 'A red apple'). 화풍 문구는 코드가 붙인다"
     )
-    image.add_argument("--background", action="store_true", help="배경 그림을 만든다")
+    kind = image.add_mutually_exclusive_group()
+    kind.add_argument("--background", action="store_true", help="배경 그림을 만든다")
+    kind.add_argument(
+        "--base",
+        type=Path,
+        help="이 PNG에 설명한 것만 더한다 (예: assets/characters/puppy.png에 모자)",
+    )
     image.add_argument("--model", default=images.MODEL, help=f"이미지 모델 (기본 {images.MODEL})")
     image.add_argument(
         "--quality", default="medium", choices=["low", "medium", "high"], help="품질 (기본 medium)"
